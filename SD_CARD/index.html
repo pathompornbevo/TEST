@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>DS CMS Player</title>
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    html, body { width:100%; height:100%; background:#000; overflow:hidden; }
+    .zone { position:absolute; overflow:hidden; background:#000; }
+    .zone video, .zone img { width:100%; height:100%; object-fit:cover; display:block; }
+    #status { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
+      color:#555; font-family:monospace; font-size:14px; text-align:center; line-height:2.2; }
+    #clock { position:fixed; top:10px; right:16px; color:#fff; font-family:monospace;
+      font-size:18px; font-weight:700; background:rgba(0,0,0,0.6);
+      padding:4px 14px; border-radius:8px; z-index:9999; }
+  </style>
+</head>
+<body>
+<div id="clock"></div>
+<div id="status">⏳ กำลังเชื่อมต่อ...</div>
+<script>
+// ══════════════════════════════════════════════════════
+// DS CMS Player v3.0
+// Features:
+//  - Auto token: ไม่ต้องแก้ไฟล์ SD card
+//  - Schedule: เปลี่ยน layout ตามเวลา
+//  - Playlist: สลับรูป/วิดีโอหลายไฟล์ในโซน
+//  - Ping: แจ้งสถานะออนไลน์ทุก 30 วิ
+//  - Blob video: แก้ BrightSign block video
+// ══════════════════════════════════════════════════════
+
+const CMS      = 'http://192.168.1.60:3001'
+const POLL_MS  = 5000
+const PING_MS  = 30000
+
+let token      = ''
+let screenId   = ''
+let lastSig    = ''
+let blobCache  = {}
+let nxCfg      = null
+let zones      = new Map()   // zoneId → { el, timers[] }
+
+// ── Clock ─────────────────────────────────────────────
+setInterval(() => {
+  const n = new Date()
+  document.getElementById('clock').textContent =
+    n.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',second:'2-digit'}) + ' ' +
+    n.toLocaleDateString('th-TH',{weekday:'short',day:'numeric',month:'short'})
+}, 1000)
+
+const $ = id => document.getElementById(id)
+const setStatus = m => { $('status').style.display='block'; $('status').textContent = m }
+const hideStatus = () => { $('status').style.display = 'none' }
+
+// ── Fetch helpers ──────────────────────────────────────
+async function get(url) {
+  try { const r = await fetch(url,{cache:'no-store'}); return r.ok ? r.json() : null }
+  catch { return null }
+}
+async function post(url, data) {
+  try { await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}) }
+  catch {}
+}
+
+// ── Token: auto-get from CMS if not saved ─────────────
+async function getToken() {
+  // 1. From URL
+  const m = location.href.match(/token=([^&]+)/)
+  if (m) return m[1]
+
+  // 2. From token.txt
+  try {
+    const r = await fetch('token.txt',{cache:'no-store'})
+    if (r.ok) { const t=(await r.text()).trim(); if(t&&!t.includes('REPLACE')) return t }
+  } catch {}
+
+  // 3. Auto-register: ask CMS for new token
+  setStatus('🔄 ขอ token อัตโนมัติจาก CMS...')
+  const d = await get(`${CMS}/api/screens/new-token?name=BrightSign-Auto&ip=auto`)
+  if (d?.token) {
+    console.log('Auto token:', d.token)
+    return d.token
+  }
+  return null
+}
+
+// ── Blob cache ─────────────────────────────────────────
+async function toBlob(url) {
+  if (!url) return null
+  if (blobCache[url]) return blobCache[url]
+  try {
+    const r = await fetch(url,{cache:'no-store'})
+    if (!r.ok) return url
+    const b = URL.createObjectURL(await r.blob())
+    blobCache[url] = b
+    return b
+  } catch { return url }
+}
+
+// ── Resolve media URL ──────────────────────────────────
+function resolveUrl(c, media) {
+  let url = c.mediaUrl || ''
+  if (media) {
+    const m = media.find(x=>x.id===c.mediaId) || media.find(x=>x.name===c.mediaName)
+    if (m?.url) url = m.url
+  }
+  return url && url.startsWith('/') ? CMS + url : url
+}
+
+// ── NX Snapshot ────────────────────────────────────────
+async function snapUrl(camId) {
+  if (!nxCfg) nxCfg = await get(CMS+'/api/nx/config')
+  if (!nxCfg?.host) return null
+  const p = new URLSearchParams({id:camId,host:nxCfg.host,port:nxCfg.port||'7001',
+    user:nxCfg.username||'admin',pass:nxCfg.password||'',t:Date.now()})
+  return CMS+'/api/nx/snapshot?'+p
+}
+
+// ── Clear all zones ────────────────────────────────────
+function clearZones() {
+  zones.forEach(z => {
+    z.timers?.forEach(t => { clearInterval(t); clearTimeout(t) })
+    z.el?.remove()
+  })
+  zones.clear()
+}
+
+// ── Playlist zone ──────────────────────────────────────
+async function runPlaylist(el, playlistId, media) {
+  const data = await get(CMS+'/api/playlists')
+  const pl = data?.playlists?.find(p=>p.id===playlistId)
+  if (!pl?.items?.length) {
+    el.innerHTML='<div style="width:100%;height:100%;background:#111;display:flex;align-items:center;justify-content:center;color:#333;font-size:11px">Playlist ว่าง</div>'
+    return []
+  }
+
+  let idx = 0
+  const timers = []
+
+  async function showItem() {
+    el.innerHTML = ''
+    const item = pl.items[idx]
+    const m = media?.find(x=>x.id===item.mediaId)
+    const url = m?.url ? (m.url.startsWith('/')?CMS+m.url:m.url) : ''
+    const type = m?.type || 'image'
+    const dur  = (item.duration || 10) * 1000
+
+    if (type === 'video' && url) {
+      const src = await toBlob(url)
+      const v = document.createElement('video')
+      v.autoplay=true; v.muted=true; v.playsInline=true; v.loop=false
+      v.style.cssText='width:100%;height:100%;object-fit:cover;'
+      v.src=src; el.appendChild(v)
+      v.play().catch(()=>{ v.muted=true; v.play().catch(()=>{}) })
+      const t = setTimeout(next, Math.max(dur, 3000))
+      timers.push(t)
+      v.onended = next
+    } else if (url) {
+      const img = document.createElement('img')
+      img.src=url; img.style.cssText='width:100%;height:100%;object-fit:cover;'
+      el.appendChild(img)
+      const t = setTimeout(next, dur)
+      timers.push(t)
+    }
+  }
+
+  function next() {
+    idx = (idx+1) % pl.items.length
+    showItem()
+  }
+
+  showItem()
+  return timers
+}
+
+// ── Camera zone ────────────────────────────────────────
+function startCamera(el, camId) {
+  el.style.position='relative'
+  const img = document.createElement('img')
+  img.style.cssText='width:100%;height:100%;object-fit:cover;'
+  el.appendChild(img)
+  const badge = document.createElement('div')
+  badge.style.cssText='position:absolute;top:6px;left:8px;background:rgba(0,0,0,.7);color:#fff;font-size:10px;font-family:monospace;padding:2px 8px;border-radius:4px;display:flex;align-items:center;gap:4px;z-index:2;'
+  badge.innerHTML='<span style="width:6px;height:6px;border-radius:50%;background:#f00;display:inline-block;animation:p 2s infinite"></span>LIVE'
+  el.appendChild(badge)
+  if (!document.getElementById('cs')) {
+    const s=document.createElement('style'); s.id='cs'
+    s.textContent='@keyframes p{0%,100%{opacity:1}50%{opacity:.3}}'
+    document.head.appendChild(s)
+  }
+  const refresh = async () => { const u=await snapUrl(camId); if(u) img.src=u }
+  refresh()
+  return setInterval(refresh, 2500)
+}
+
+// ── Render layout ──────────────────────────────────────
+async function renderLayout(layout, media) {
+  hideStatus()
+  clearZones()
+
+  for (const zone of (layout.zones||[])) {
+    const el = document.createElement('div')
+    el.className = 'zone'
+    el.style.cssText=`left:${zone.x}%;top:${zone.y}%;width:${zone.w}%;height:${zone.h}%;z-index:${zone.zIndex||1};`
+    document.body.appendChild(el)
+    const c = zone.content||{}
+    const timers = []
+
+    if (c.type==='media') {
+      const url = resolveUrl(c, media)
+      if (c.mediaType==='video' && url) {
+        setStatus('⬇ โหลดวิดีโอ...')
+        const src = await toBlob(url)
+        hideStatus()
+        const v = document.createElement('video')
+        v.autoplay=true; v.muted=true; v.playsInline=true; v.loop=true
+        v.style.cssText='width:100%;height:100%;object-fit:cover;'
+        v.src=src; el.appendChild(v)
+        v.play().catch(()=>{ v.muted=true; v.play().catch(()=>{}) })
+      } else if (url) {
+        const img=document.createElement('img')
+        img.src=url; img.style.cssText='width:100%;height:100%;object-fit:cover;'
+        el.appendChild(img)
+      }
+    } else if (c.type==='playlist' && c.playlistId) {
+      const pts = await runPlaylist(el, c.playlistId, media)
+      timers.push(...pts)
+    } else if (c.type==='camera' && c.cameraId) {
+      timers.push(startCamera(el, c.cameraId))
+    } else if (c.type==='url' && c.url) {
+      const iframe=document.createElement('iframe')
+      iframe.src=c.url; iframe.style.cssText='width:100%;height:100%;border:none;'
+      el.appendChild(iframe)
+    }
+
+    zones.set(zone.id, {el, timers})
+  }
+}
+
+// ── Get current layout (schedule-aware) ───────────────
+async function getCurrentLayout(media) {
+  // Check schedule
+  const sched = await get(`${CMS}/api/schedule?screenId=${screenId}`)
+  if (sched?.layoutId) {
+    const ls = await get(CMS+'/api/layouts-sync')
+    const l = ls?.layouts?.find(x=>x.id===sched.layoutId)
+    if (l) return l
+  }
+  // Default layout for this screen
+  const screen = await get(`${CMS}/api/display/screen?id=${screenId}`)
+  return screen?.layout ?? null
+}
+
+// ── Ping server every 30s ─────────────────────────────
+function startPing() {
+  setInterval(() => post(`${CMS}/api/ping`, {screenId}), PING_MS)
+}
+
+// ── Main poll ──────────────────────────────────────────
+async function poll() {
+  const media = (await get(CMS+'/api/media/list'))?.media || []
+  const layout = await getCurrentLayout(media)
+  if (!layout) { setStatus('⏳ รอกำหนด Layout จาก CMS\nscreen: '+screenId); return }
+  const sig = layout.id+(layout.updatedAt||'')+JSON.stringify(layout.zones?.length)
+  if (sig===lastSig) return
+  lastSig = sig
+  await renderLayout(layout, media)
+}
+
+// ── Boot ───────────────────────────────────────────────
+async function boot() {
+  token = await getToken()
+  if (!token) { setStatus('❌ ไม่พบ token\nแก้ token.txt หรือเพิ่ม ?token=xxx ใน URL'); return }
+
+  setStatus('🔌 เชื่อมต่อ CMS...')
+  const tok = await get(`${CMS}/api/token?t=${token}`)
+  if (!tok?.found) { setStatus('⏳ รอลงทะเบียน\ntoken: '+token+'\nตรวจสอบ CMS → จัดการจอ'); return }
+
+  screenId = tok.screenId
+  startPing()
+  await poll()
+  setInterval(poll, POLL_MS)
+}
+
+boot()
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "bs-z5ids4bbukz8mh": {
+    "token": "bs-z5ids4bbukz8mh",
+    "screenId": "177484230444929e7bd7m43",
+    "layoutId": "layout-1774838913312",
+    "playerName": "TEST",
+    "playerIp": "192.168.1.13",
+    "location": "2",
+    "updatedAt": "2026-03-31T07:48:36.514Z"
+  },
+  "bs-in3uopnurr5jd8": {
+    "token": "bs-in3uopnurr5jd8",
+    "screenId": "17748424519050jogvpodln",
+    "layoutId": "layout-1774838913312",
+    "playerName": "BrightSign-Auto",
+    "playerIp": "auto",
+    "updatedAt": "2026-03-30T03:49:32.358Z"
+  }
+}

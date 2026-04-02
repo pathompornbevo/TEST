@@ -1,0 +1,38 @@
+[
+  {
+    "id": "m1774843374628flz",
+    "name": "รูป2.webp",
+    "type": "image",
+    "url": "/uploads/1774843374626_klezj3.webp",
+    "size": 23498,
+    "category": "อื่นๆ",
+    "tags": []
+  },
+  {
+    "id": "m1774843366815nhd",
+    "name": "รูป1.jpg",
+    "type": "image",
+    "url": "/uploads/1774843366812_bnvoyr.jpg",
+    "size": 98913,
+    "category": "อื่นๆ",
+    "tags": []
+  },
+  {
+    "id": "m1774842700410x7u",
+    "name": "คลิป2.mp4",
+    "type": "video",
+    "url": "/uploads/1774842700403_8w17a1.mp4",
+    "size": 6844126,
+    "category": "อื่นๆ",
+    "tags": []
+  },
+  {
+    "id": "m1774842700362z3v",
+    "name": "คลิป1.mp4",
+    "type": "video",
+    "url": "/uploads/1774842700356_8gz1cn.mp4",
+    "size": 8128554,
+    "category": "อื่นๆ",
+    "tags": []
+  }
+]

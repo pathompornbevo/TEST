@@ -1,0 +1,70 @@
+[
+  {
+    "id": "layout-1774838913312",
+    "name": "Layout ใหม่ 1",
+    "preset": "2x2",
+    "targetResolution": "3840x2160",
+    "zones": [
+      {
+        "id": "z1",
+        "x": 0,
+        "y": 0,
+        "w": 50,
+        "h": 50,
+        "content": {
+          "type": "camera",
+          "cameraId": "{e9a00906-9b20-8b28-508f-c8ba8eb9034b}",
+          "cameraName": "Face Reco Cam - 50",
+          "cameraStreamUrl": "/api/nx/stream/{e9a00906-9b20-8b28-508f-c8ba8eb9034b}/hls"
+        }
+      },
+      {
+        "id": "z2",
+        "x": 50,
+        "y": 0,
+        "w": 50,
+        "h": 50,
+        "content": {
+          "type": "camera",
+          "cameraId": "{eec03c6b-8b74-2ae0-6556-241c5b614239}",
+          "cameraName": "IP CAMERA - 53",
+          "cameraStreamUrl": "/api/nx/stream/{eec03c6b-8b74-2ae0-6556-241c5b614239}/hls"
+        }
+      },
+      {
+        "id": "z3",
+        "x": 0,
+        "y": 50,
+        "w": 50,
+        "h": 50,
+        "content": {
+          "type": "media",
+          "mediaId": "m1774842700362z3v",
+          "mediaName": "คลิป1.mp4",
+          "mediaUrl": "/uploads/1774842700356_8gz1cn.mp4",
+          "mediaType": "video"
+        }
+      },
+      {
+        "id": "z4",
+        "x": 50,
+        "y": 50,
+        "w": 50,
+        "h": 50,
+        "content": {
+          "type": "media",
+          "mediaId": "m1774842700410x7u",
+          "mediaName": "คลิป2.mp4",
+          "mediaUrl": "/uploads/1774842700403_8w17a1.mp4",
+          "mediaType": "video"
+        }
+      }
+    ],
+    "playerIds": [],
+    "publishMode": "both",
+    "createdBy": "u1",
+    "createdAt": "2026-03-30T02:48:33.312Z",
+    "updatedAt": "2026-03-31T07:47:59.337Z",
+    "status": "published"
+  }
+]
